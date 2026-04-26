@@ -1,0 +1,156 @@
+<!DOCTYPE html><html>
+<head>
+  <title>Casino Web App</title>  <!-- Firebase (compat version for simplicity) -->  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>  <style>
+    body {
+      background:#0f172a;
+      color:white;
+      text-align:center;
+      font-family:Arial;
+    }
+    .box { margin-top:40px; }
+    input,button {
+      padding:10px;
+      margin:5px;
+      border-radius:8px;
+      border:none;
+    }
+    button {
+      background:#22c55e;
+      color:white;
+      cursor:pointer;
+    }
+    img {
+      width:200px;
+      margin-top:10px;
+      border-radius:10px;
+    }
+  </style></head><body><!-- 🔐 AUTH --><div id="auth" class="box">
+  <h2>Login / Register</h2>
+  <input id="email" placeholder="Email"><br>
+  <input id="password" type="password" placeholder="Password"><br>
+  <button onclick="register()">Register</button>
+  <button onclick="login()">Login</button>
+</div><!-- 🎰 APP --><div id="app" class="box" style="display:none;">
+  <h2>🎰 Casino</h2>
+  <p id="wallet">Wallet: 0</p>
+  <p id="result">Try your luck</p><button onclick="play()">Play</button>
+
+  <h3>💰 Payment</h3>
+  <p>Scan QR to add balance</p>
+  <img id="qr" src=""><br><br>
+<button onclick="logout()">Logout</button>
+
+</div><!-- ⚙ ADMIN --><div id="admin" class="box" style="display:none;">
+  <h3>⚙ Admin Panel</h3>  <input id="qrInput" placeholder="QR Image URL">
+  <button onclick="updateQR()">Update QR</button><br>  <input id="amount" type="number" placeholder="Add Money">
+  <button onclick="addBalance()">Add Balance</button>
+</div><script>
+  // 🔥 ADD YOUR FIREBASE CONFIG HERE
+  const firebaseConfig = {
+    apiKey: "YOUR_API_KEY",
+    authDomain: "YOUR_PROJECT.firebaseapp.com",
+    projectId: "YOUR_PROJECT_ID"
+  };
+
+  firebase.initializeApp(firebaseConfig);
+  const auth = firebase.auth();
+  const db = firebase.firestore();
+
+  let currentUser;
+
+  // 🔐 REGISTER
+  function register() {
+    auth.createUserWithEmailAndPassword(
+      document.getElementById("email").value,
+      document.getElementById("password").value
+    ).then(user => {
+      db.collection("users").doc(user.user.uid).set({
+        wallet: 100,
+        isAdmin: false
+      });
+    }).catch(e => alert(e.message));
+  }
+
+  // 🔐 LOGIN
+  function login() {
+    auth.signInWithEmailAndPassword(
+      document.getElementById("email").value,
+      document.getElementById("password").value
+    ).catch(e => alert(e.message));
+  }
+
+  // 🔄 SESSION
+  auth.onAuthStateChanged(user => {
+    if (user) {
+      currentUser = user;
+      document.getElementById("auth").style.display = "none";
+      document.getElementById("app").style.display = "block";
+      loadUser();
+    }
+  });
+
+  // 📊 LOAD USER
+  function loadUser() {
+    db.collection("users").doc(currentUser.uid)
+      .onSnapshot(doc => {
+        const data = doc.data();
+        document.getElementById("wallet").innerText =
+          "Wallet: " + data.wallet;
+
+        if (data.isAdmin) {
+          document.getElementById("admin").style.display = "block";
+        }
+      });
+
+    db.collection("settings").doc("app")
+      .onSnapshot(doc => {
+        if (doc.exists) {
+          document.getElementById("qr").src = doc.data().qr;
+        }
+      });
+  }
+
+  // 🎰 GAME
+  function play() {
+    const win = Math.random() < 0.5;
+    const amount = win ? 50 : -20;
+
+    db.runTransaction(async (t) => {
+      const ref = db.collection("users").doc(currentUser.uid);
+      const doc = await t.get(ref);
+      let newBal = doc.data().wallet + amount;
+      if (newBal < 0) newBal = 0;
+      t.update(ref, { wallet: newBal });
+    });
+
+    document.getElementById("result").innerText =
+      win ? "You Win 🎉" : "You Lose ❌";
+  }
+
+  // 💰 ADMIN: UPDATE QR
+  function updateQR() {
+    db.collection("settings").doc("app").set({
+      qr: document.getElementById("qrInput").value
+    });
+  }
+
+  // 💰 ADMIN: ADD BALANCE
+  function addBalance() {
+    const amount = parseInt(document.getElementById("amount").value);
+
+    db.runTransaction(async (t) => {
+      const ref = db.collection("users").doc(currentUser.uid);
+      const doc = await t.get(ref);
+      t.update(ref, {
+        wallet: doc.data().wallet + amount
+      });
+    });
+  }
+
+  // 🚪 LOGOUT
+  function logout() {
+    auth.signOut();
+    location.reload();
+  }
+</script></body>
+</html>
